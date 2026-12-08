@@ -1,0 +1,12 @@
+{
+  "name": "atlxpres-website",
+  "private": true,
+  "description": "atlxpres.com: static pages plus shared advert links, served by server.js",
+  "scripts": {
+    "start": "PORT=${PORT:-3000} node server.js",
+    "test": "node advert-share.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

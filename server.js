@@ -5,7 +5,9 @@ const { handleShare } = require("./advert-share");
 
 const root = __dirname;
 const port = Number(process.env.PORT || 5173);
+// Coolify starts this with `npm start` (package.json), which uses port 3000.
 
+const privateFiles = new Set(["server.js", "advert-share.js", "advert-share.test.js"]);
 const types = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -36,14 +38,21 @@ http
       return;
     }
 
+    // Only website files are served; the server's own code and notes are not.
+    const type = types[path.extname(filePath)];
+    if (!type || privateFiles.has(relative.split(path.sep).join("/"))) {
+      res.writeHead(404);
+      res.end("Not found");
+      return;
+    }
     fs.readFile(filePath, (err, data) => {
       if (err) {
         res.writeHead(404);
         res.end("Not found");
         return;
       }
-      res.writeHead(200, { "Content-Type": types[path.extname(filePath)] || "application/octet-stream" });
-      res.end(data);
+      res.writeHead(200, { "Content-Type": type, "Cache-Control": type.startsWith("text/html") ? "no-cache" : "public, max-age=3600" });
+      res.end(req.method === "HEAD" ? undefined : data);
     });
   })
   .listen(port, () => {
