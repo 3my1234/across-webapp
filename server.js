@@ -1,6 +1,7 @@
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const { handleShare } = require("./advert-share");
 
 const root = __dirname;
 const port = Number(process.env.PORT || 5173);
@@ -19,6 +20,11 @@ http
     if (urlPath === "/health") {
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify({ ok: true, service: "across-webapp", status: "healthy" }));
+      return;
+    }
+    // Shared advert links (/a/p/<id>, /a/s/<id>) and the Android app-link file.
+    if (urlPath.startsWith("/a/") || urlPath === "/.well-known/assetlinks.json") {
+      handleShare(urlPath, res).then(done => { if (!done) { res.writeHead(404); res.end("Not found"); } }).catch(() => { if (!res.headersSent) res.writeHead(500); res.end("Please try again"); });
       return;
     }
     const normalizedPath = urlPath === "/" ? "/index.html" : urlPath;
