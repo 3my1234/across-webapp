@@ -1,4 +1,5 @@
-// Shared advert links: https://atlxpres.com/a/p/<id> (product) and /a/s/<id> (service).
+// Shared advert links: https://atlxpres.com/a/p/<id> (product), /a/s/<id> (service) and
+// /a/e/<id> (event).
 // With ATL Xpres installed, Android opens the app straight on the advert (the app
 // claims /a/ links). Without it, this page shows the photo, title and price, and a
 // button to get the app. Link previews (WhatsApp and others) read the og: tags.
@@ -13,9 +14,9 @@ const cache = new Map();
 const CACHE_MS = 60 * 1000, CACHE_MAX = 500;
 
 function advertPath(urlPath) {
-  const match = /^\/a\/(p|s)\/([^/]+)\/?$/.exec(urlPath);
+  const match = /^\/a\/(p|s|e)\/([^/]+)\/?$/.exec(urlPath);
   if (!match || !ID.test(match[2])) return null;
-  return { kind: match[1] === "p" ? "product" : "service", code: match[1], id: match[2].toLowerCase() };
+  return { kind: { p: "product", s: "service", e: "event" }[match[1]], code: match[1], id: match[2].toLowerCase() };
 }
 
 function getJSON(url) {
@@ -41,11 +42,21 @@ async function loadAdvert(target) {
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   const url = target.kind === "product"
     ? `${API_ORIGIN}/api/v1/products/${target.id}?country_code=NG&state=&city=`
+    : target.kind === "event" ? `${API_ORIGIN}/api/v1/events/${target.id}`
     : `${API_ORIGIN}/api/v1/marketplace/listings/${target.id}`;
   const body = await getJSON(url);
   const item = body && (body.product || body.listing || body);
   let value = null;
-  if (item && item.id === target.id && typeof item.title === "string") {
+  if (target.kind === "event" && item && item.id === target.id && typeof item.title === "string" && item.status === "live") {
+    const price = Number(item.price_ngn);
+    value = {
+      title: item.title.slice(0, 120),
+      business: String(item.business_name || "").slice(0, 80),
+      city: [eventDate(item.starts_at), String(item.venue || "").slice(0, 80), String(item.city || "").slice(0, 60)].filter(Boolean).join(" · "),
+      price: !Number.isFinite(price) || price <= 0 ? "Free" : `NGN ${price.toLocaleString("en-NG")}`,
+      image: typeof item.poster_url === "string" && item.poster_url.startsWith("https://") ? item.poster_url : "",
+    };
+  } else if (target.kind !== "event" && item && item.id === target.id && typeof item.title === "string") {
     const images = (target.kind === "product" ? item.image_urls : item.media_urls) || [];
     const price = Number(item.price);
     const mode = item.attributes && item.attributes.price_mode;
@@ -63,14 +74,22 @@ async function loadAdvert(target) {
   return value;
 }
 
+// "Sat 27 Dec, 8:00 pm" in Lagos time.
+function eventDate(iso) {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  return at.toLocaleString("en-GB", { timeZone: "Africa/Lagos", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
+}
+
 const escape = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 function page(target, advert) {
   const link = `${SITE}/a/${target.code}/${target.id}`;
   // An explicit app link: opens ATL Xpres on this advert, or Google Play if it is not installed.
   const intent = `intent://atlxpres.com/a/${target.code}/${target.id}#Intent;scheme=https;package=${PACKAGE};S.browser_fallback_url=${encodeURIComponent(PLAY_URL)};end`;
-  const title = advert ? `${advert.title} (${advert.price})` : "This advert is no longer on ATL Xpres";
-  const description = advert ? [advert.business && `From ${advert.business}`, advert.city, "See it and chat with the seller in the ATL Xpres app."].filter(Boolean).join(" · ") : "Find products, services and property near you in the ATL Xpres app.";
+  const event = target.kind === "event";
+  const title = advert ? `${advert.title} (${advert.price})` : event ? "This event is no longer on ATL Xpres" : "This advert is no longer on ATL Xpres";
+  const description = advert ? [advert.business && `${event ? "Hosted by" : "From"} ${advert.business}`, advert.city, event ? "See who is going in the ATL Xpres app." : "See it and chat with the seller in the ATL Xpres app."].filter(Boolean).join(" · ") : "Find products, services, events and property near you in the ATL Xpres app.";
   const image = advert && advert.image ? advert.image : `${SITE}/favicon.png`;
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"/>
@@ -103,8 +122,8 @@ h1{font-size:22px;margin:0 0 6px}
 <div class="card">
 ${advert && advert.image ? `<img class="photo" src="${escape(advert.image)}" alt="${escape(advert.title)}"/>` : ""}
 <div class="body">
-<h1>${escape(advert ? advert.title : "This advert is no longer available")}</h1>
-${advert ? `<p class="price">${escape(advert.price)}</p><p class="meta">${escape([advert.business, advert.city].filter(Boolean).join(" · "))}</p>` : '<p class="meta">The seller may have sold it or taken it down. There is plenty more on ATL Xpres.</p>'}
+<h1>${escape(advert ? advert.title : event ? "This event is no longer available" : "This advert is no longer available")}</h1>
+${advert ? `<p class="price">${escape(advert.price)}</p><p class="meta">${escape([advert.business, advert.city].filter(Boolean).join(" · "))}</p>` : event ? '<p class="meta">It may have ended or been cancelled. There is more happening on ATL Xpres.</p>' : '<p class="meta">The seller may have sold it or taken it down. There is plenty more on ATL Xpres.</p>'}
 <a class="open" href="${escape(intent)}">Open in ATL Xpres</a>
 <a class="play" href="${PLAY_URL}">Get ATL Xpres on Google Play</a>
 </div></div>
